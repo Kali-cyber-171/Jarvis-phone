@@ -128,7 +128,8 @@ function systemText() {
 
 async function ask(text) {
   history.push({role:"user", content:text});
-    const msgs = [{role:"system", content:systemText()}].concat(history.slice(-12));
+  const msgs = [{role:"system", content:systemText()}].concat(history.slice(-12));
+  try {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method:"POST",
       headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
