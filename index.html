@@ -2,25 +2,43 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Jarvis</title>
 <style>
-  body { margin:0; background:#02070d; color:#7fe7ff; font-family:Arial,sans-serif; text-align:center; }
-  #orb { width:160px; height:160px; margin:40px auto 10px; border-radius:50%; border:4px solid #00d0ff; box-shadow:0 0 40px #00d0ff, inset 0 0 40px #0088aa; background:radial-gradient(circle,#bff6ff 0%,#00aacc 40%,#012 100%); }
-  #orb.listen { animation:pulse 1s infinite; }
-  @keyframes pulse { 0%{transform:scale(1);} 50%{transform:scale(1.12);} 100%{transform:scale(1);} }
-  #status { margin:8px; font-size:18px; }
-  #log { margin:10px 16px; text-align:left; font-size:16px; height:45vh; overflow-y:auto; }
+  body { margin:0; background:#010a12; color:#7fe7ff; font-family:Arial,sans-serif; text-align:center; overflow-x:hidden; }
+  #wrap { position:relative; width:240px; height:240px; margin:26px auto 4px; }
+  .ring { position:absolute; border-radius:50%; }
+  #r1 { inset:0; border:3px dotted #00d0ff; animation:spin 14s linear infinite; }
+  #r2 { inset:22px; border:4px solid transparent; border-top-color:#00e5ff; border-bottom-color:#00e5ff; animation:spin 5s linear infinite reverse; }
+  #r3 { inset:46px; border:2px dashed #5ff0ff; animation:spin 9s linear infinite; }
+  #core { position:absolute; inset:78px; border-radius:50%; background:radial-gradient(circle,#ffffff 0%,#9ff6ff 30%,#00b4d8 65%,#012a38 100%); box-shadow:0 0 30px #00e5ff, 0 0 70px #0099bb; animation:glow 3s ease-in-out infinite; }
+  #tri { position:absolute; left:50%; top:50%; width:0; height:0; margin:-20px 0 0 -18px; border-left:18px solid transparent; border-right:18px solid transparent; border-bottom:32px solid rgba(255,255,255,0.85); }
+  #wrap.listen #core { animation:fast 0.7s ease-in-out infinite; }
+  #wrap.listen #r2 { animation-duration:1.6s; }
+  #wrap.talk #core { animation:fast 0.4s ease-in-out infinite; box-shadow:0 0 50px #ffffff, 0 0 100px #00e5ff; }
+  #wrap.talk #r1 { animation-duration:4s; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes glow { 0%,100%{ filter:brightness(0.9);} 50%{ filter:brightness(1.2);} }
+  @keyframes fast { 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.14);} }
+  #status { margin:6px; font-size:16px; letter-spacing:2px; text-transform:uppercase; color:#5fd8ee; }
+  #log { margin:8px 14px; text-align:left; font-size:16px; height:36vh; overflow-y:auto; }
   .me { color:#ffffff; margin:6px 0; }
   .ai { color:#7fe7ff; margin:6px 0; }
-  button { background:#003a4d; color:#7fe7ff; border:1px solid #00d0ff; padding:10px 18px; margin:4px; border-radius:8px; font-size:16px; }
+  button { background:#002a38; color:#7fe7ff; border:1px solid #00d0ff; padding:9px 14px; margin:3px; border-radius:8px; font-size:15px; }
 </style>
 </head>
 <body>
-<div id="orb" onclick="toggle()"></div>
+<div id="wrap" onclick="toggle()">
+  <div class="ring" id="r1"></div>
+  <div class="ring" id="r2"></div>
+  <div class="ring" id="r3"></div>
+  <div id="core"></div>
+  <div id="tri"></div>
+</div>
 <div id="status">Tap the orb to talk</div>
 <div>
-  <button onclick="setKey()">Set key</button>
+  <button onclick="setKey()">Groq key</button>
+  <button onclick="setFish()">Voice</button>
   <button onclick="stopAll()">Stop</button>
 </div>
 <div id="log"></div>
@@ -31,11 +49,20 @@ let history = [];
 let on = false;
 let rec = null;
 let speaking = false;
+let audioEl = null;
 
 function key() { return localStorage.getItem("groqkey") || ""; }
 function setKey() {
   const k = prompt("Paste your Groq key");
   if (k) { localStorage.setItem("groqkey", k.trim()); }
+}
+function setFish() {
+  const k = prompt("Paste your Fish Audio key");
+  if (k) { localStorage.setItem("fishkey", k.trim()); }
+  const v = prompt("Paste your Jarvis voice reference ID");
+  if (v) { localStorage.setItem("fishvoice", v.trim()); }
+  const m = prompt("Fish model name (leave blank for s3-pro-free)");
+  localStorage.setItem("fishmodel", (m && m.trim()) || "s3-pro-free");
 }
 function add(cls, text) {
   const d = document.createElement("div");
@@ -44,30 +71,61 @@ function add(cls, text) {
   l.appendChild(d); l.scrollTop = l.scrollHeight;
 }
 function status(t) { document.getElementById("status").textContent = t; }
+function orb(mode) {
+  const w = document.getElementById("wrap");
+  w.classList.remove("listen"); w.classList.remove("talk");
+  if (mode) { w.classList.add(mode); }
+}
 
-function speak(text) {
+function phoneVoice(text) {
   return new Promise(res => {
-    speaking = true;
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 1.0; u.pitch = 0.9;
-    u.onend = () => { speaking = false; res(); };
-    u.onerror = () => { speaking = false; res(); };
+    u.onend = () => res(); u.onerror = () => res();
     speechSynthesis.speak(u);
   });
+}
+
+async function speak(text) {
+  speaking = true; orb("talk"); status("Speaking...");
+  const fk = localStorage.getItem("fishkey");
+  const fv = localStorage.getItem("fishvoice");
+  const fm = localStorage.getItem("fishmodel") || "s3-pro-free";
+  let done = false;
+  if (fk && fv) {
+    try {
+      const r = await fetch("https://api.fish.audio/v1/tts", {
+        method:"POST",
+        headers:{"Authorization":"Bearer "+fk, "Content-Type":"application/json", "model":fm},
+        body:JSON.stringify({text:text, reference_id:fv, format:"mp3"})
+      });
+      if (r.ok) {
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        audioEl = new Audio(url);
+        await new Promise(res => { audioEl.onended = res; audioEl.onerror = res; audioEl.play().catch(res); });
+        done = true;
+      }
+    } catch(e) {}
+  }
+  if (!done) { await phoneVoice(text); }
+  speaking = false; orb(null);
 }
 
 async function ask(text) {
   history.push({role:"user", content:text});
   const msgs = [{role:"system", content:"You are Jarvis, a witty, warm AI assistant like in Iron Man. Call the user sir or boss, and Kali now and then. Keep answers short, two or three sentences, because they are spoken aloud. Have opinions and ask a question back sometimes."}].concat(history.slice(-12));
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method:"POST",
-    headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
-    body:JSON.stringify({model:MODEL, messages:msgs})
-  });
-  const j = await r.json();
-  const a = (j.choices && j.choices[0].message.content) || "Sorry sir, I could not reach my brain.";
-  history.push({role:"assistant", content:a});
-  return a;
+  try {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
+      body:JSON.stringify({model:MODEL, messages:msgs})
+    });
+    const j = await r.json();
+    const a = (j.choices && j.choices[0].message.content) || "Sorry sir, I could not reach my brain.";
+    history.push({role:"assistant", content:a});
+    return a;
+  } catch(e) { return "Sorry sir, I could not reach my brain."; }
 }
 
 function listen() {
@@ -76,8 +134,9 @@ function listen() {
   rec = new SR();
   rec.lang = "en-US";
   rec.interimResults = false;
-  rec.onstart = () => { document.getElementById("orb").classList.add("listen"); status("Listening..."); };
-  rec.onend = () => { document.getElementById("orb").classList.remove("listen"); if (on && !speaking) { setTimeout(listen, 300); } };
+  rec.onstart = () => { orb("listen"); status("Listening..."); };
+  rec.onend = () => { if (!speaking) { orb(null); } if (on && !speaking) { setTimeout(listen, 300); } };
+  rec.onerror = () => {};
   rec.onresult = async (e) => {
     const heard = e.results[0][0].transcript;
     add("me", "You: " + heard);
@@ -86,6 +145,7 @@ function listen() {
       on = false; add("ai", "Jarvis: Goodbye, sir."); await speak("Goodbye, sir."); status("Tap the orb to talk"); return;
     }
     status("Thinking...");
+    speaking = true;
     const a = await ask(heard);
     add("ai", "Jarvis: " + a);
     await speak(a);
@@ -102,7 +162,9 @@ function toggle() {
 function stopAll() {
   on = false;
   try { rec && rec.stop(); } catch(e) {}
+  try { audioEl && audioEl.pause(); } catch(e) {}
   speechSynthesis.cancel();
+  speaking = false; orb(null);
   status("Tap the orb to talk");
 }
 </script>
