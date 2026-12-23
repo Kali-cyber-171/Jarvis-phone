@@ -40,8 +40,10 @@
   <button onclick="setKey()">Groq key</button>
   <button onclick="setFish()">Voice</button>
   <button onclick="stopAll()">Stop</button>
+  <button onclick="document.getElementById('cam').click()">Look</button>
 </div>
 <div id="log"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" style="display:none" onchange="lookAt(this)">
 
 <script>
 const MODEL = "openai/gpt-oss-20b";
@@ -142,7 +144,50 @@ async function ask(text) {
   } catch(e) { return "Sorry sir, I could not reach my brain."; }
 }
 
-function listen() {
+function shrink(file) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 800 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = img.width * s; c.height = img.height * s;
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", 0.7));
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function lookAt(input) {
+  const file = input.files[0];
+  if (!file) { return; }
+  if (!key()) { setKey(); if (!key()) return; }
+  status("Looking...");
+  speaking = true;
+  let answer = "Sorry sir, I could not see that clearly.";
+  try {
+    const data = await shrink(file);
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
+      body:JSON.stringify({
+        model:"qwen/qwen3.8-27b",
+        messages:[{role:"user", content:[
+          {type:"text", text:"You are Jarvis, a calm, sharp, friendly assistant. Address the user as sir or boss. In two or three short spoken sentences with no lists or symbols, say what this is and one interesting thing about it."},
+          {type:"image_url", image_url:{url:data}}
+        ]}]
+      })
+    });
+    const j = await r.json();
+    if (j.choices && j.choices[0].message.content) { answer = j.choices[0].message.content; }
+  } catch(e) {}
+  input.value = "";
+  add("ai", "Jarvis: " + answer);
+  history.push({role:"assistant", content:answer});
+  await speak(answer);
+}
+
+  function listen() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { status("This browser cannot do speech. Use Chrome."); return; }
   rec = new SR();
