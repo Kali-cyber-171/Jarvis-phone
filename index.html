@@ -86,7 +86,21 @@ function phoneVoice(text) {
   });
 }
 
-async function speak(text) {
+function systemText() {
+  const now = new Date().toLocaleString("en-US", {timeZone:"Asia/Manila", weekday:"long", day:"numeric", month:"long", year:"numeric", hour:"numeric", minute:"2-digit"});
+  return "You are Jarvis, a calm, sharp, friendly voice assistant like the one in Iron Man. " +
+    "Your user lives in Kalilangan, Bukidnon, Philippines. Current local time: " + now + ". " +
+    "Address the user as sir or boss. Rarely, use the name Kali. " +
+    "Talk like a smart friend, not a search engine. Give your own opinion and a clear " +
+    "recommendation when asked. When the user shares a project or an idea, give two or " +
+    "three concrete ideas, then ask one short question about what they want to build next. " +
+    "Keep it to two or three short spoken sentences, with no lists, symbols or markdown. " +
+    "Never say you cannot see the camera: say to ask what is this with the camera open. " +
+    "If you do not know something recent, say so plainly. " +
+    "If the message sounds garbled, ask them to repeat it.";
+}
+
+  async function speak(text) {
   speaking = true; orb("talk"); status("Speaking...");
   const fk = localStorage.getItem("fishkey");
   const fv = localStorage.getItem("fishvoice");
@@ -114,8 +128,7 @@ async function speak(text) {
 
 async function ask(text) {
   history.push({role:"user", content:text});
-  const msgs = [{role:"system", content:"You are Jarvis, a witty, warm AI assistant like in Iron Man. Call the user sir or boss, and Kali now and then. Keep answers short, two or three sentences, because they are spoken aloud. Have opinions and ask a question back sometimes."}].concat(history.slice(-12));
-  try {
+    const msgs = [{role:"system", content:systemText()}].concat(history.slice(-12));
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method:"POST",
       headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
