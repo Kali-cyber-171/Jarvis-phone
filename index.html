@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  body { margin:0; background:#02070d; color:#7fe7ff; font-family:Arial,sans-serif; text-align:center; }
+  #orb { width:160px; height:160px; margin:40px auto 10px; border-radius:50%; border:4px solid #00d0ff; box-shadow:0 0 40px #00d0ff, inset 0 0 40px #0088aa; background:radial-gradient(circle,#bff6ff 0%,#00aacc 40%,#012 100%); }
+  #orb.listen { animation:pulse 1s infinite; }
+  @keyframes pulse { 0%{transform:scale(1);} 50%{transform:scale(1.12);} 100%{transform:scale(1);} }
+  #status { margin:8px; font-size:18px; }
+  #log { margin:10px 16px; text-align:left; font-size:16px; height:45vh; overflow-y:auto; }
+  .me { color:#ffffff; margin:6px 0; }
+  .ai { color:#7fe7ff; margin:6px 0; }
+  button { background:#003a4d; color:#7fe7ff; border:1px solid #00d0ff; padding:10px 18px; margin:4px; border-radius:8px; font-size:16px; }
+</style>
+</head>
+<body>
+<div id="orb" onclick="toggle()"></div>
+<div id="status">Tap the orb to talk</div>
+<div>
+  <button onclick="setKey()">Set key</button>
+  <button onclick="stopAll()">Stop</button>
+</div>
+<div id="log"></div>
+
+<script>
+const MODEL = "openai/gpt-oss-20b";
+let history = [];
+let on = false;
+let rec = null;
+let speaking = false;
+
+function key() { return localStorage.getItem("groqkey") || ""; }
+function setKey() {
+  const k = prompt("Paste your Groq key");
+  if (k) { localStorage.setItem("groqkey", k.trim()); }
+}
+function add(cls, text) {
+  const d = document.createElement("div");
+  d.className = cls; d.textContent = text;
+  const l = document.getElementById("log");
+  l.appendChild(d); l.scrollTop = l.scrollHeight;
+}
+function status(t) { document.getElementById("status").textContent = t; }
+
+function speak(text) {
+  return new Promise(res => {
+    speaking = true;
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.0; u.pitch = 0.9;
+    u.onend = () => { speaking = false; res(); };
+    u.onerror = () => { speaking = false; res(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+async function ask(text) {
+  history.push({role:"user", content:text});
+  const msgs = [{role:"system", content:"You are Jarvis, a witty, warm AI assistant like in Iron Man. Call the user sir or boss, and Kali now and then. Keep answers short, two or three sentences, because they are spoken aloud. Have opinions and ask a question back sometimes."}].concat(history.slice(-12));
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+key()},
+    body:JSON.stringify({model:MODEL, messages:msgs})
+  });
+  const j = await r.json();
+  const a = (j.choices && j.choices[0].message.content) || "Sorry sir, I could not reach my brain.";
+  history.push({role:"assistant", content:a});
+  return a;
+}
+
+function listen() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { status("This browser cannot do speech. Use Chrome."); return; }
+  rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+  rec.onstart = () => { document.getElementById("orb").classList.add("listen"); status("Listening..."); };
+  rec.onend = () => { document.getElementById("orb").classList.remove("listen"); if (on && !speaking) { setTimeout(listen, 300); } };
+  rec.onresult = async (e) => {
+    const heard = e.results[0][0].transcript;
+    add("me", "You: " + heard);
+    const low = heard.toLowerCase();
+    if (low.includes("bye") || low.includes("goodbye")) {
+      on = false; add("ai", "Jarvis: Goodbye, sir."); await speak("Goodbye, sir."); status("Tap the orb to talk"); return;
+    }
+    status("Thinking...");
+    const a = await ask(heard);
+    add("ai", "Jarvis: " + a);
+    await speak(a);
+    if (on) { listen(); }
+  };
+  rec.start();
+}
+
+function toggle() {
+  if (!key()) { setKey(); if (!key()) return; }
+  if (on) { stopAll(); return; }
+  on = true; listen();
+}
+function stopAll() {
+  on = false;
+  try { rec && rec.stop(); } catch(e) {}
+  speechSynthesis.cancel();
+  status("Tap the orb to talk");
+}
+</script>
+</body>
+</html>
