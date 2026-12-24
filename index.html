@@ -128,8 +128,30 @@ function systemText() {
   speaking = false; orb(null);
 }
 
+const DB = "https://jarvis-8a3cd-default-rtdb.asia-southeast1.firebasedatabase.app/memory";
+
+async function loadMemory() {
+  try {
+    const r = await fetch(DB + ".json?orderBy=%22%24key%22&limitToLast=12");
+    const j = await r.json();
+    if (!j) { return; }
+    const keys = Object.keys(j).sort();
+    history = keys.map(k => ({role:j[k].role, content:j[k].content}));
+    history.forEach(m => add(m.role === "user" ? "me" : "ai", (m.role === "user" ? "You: " : "Jarvis: ") + m.content));
+  } catch(e) {}
+}
+
+function saveMemory(role, content) {
+  const id = String(Date.now());
+  fetch(DB + "/" + id + ".json", {
+    method:"PUT",
+    body:JSON.stringify({role:role, content:content, from:"phone"})
+  }).catch(() => {});
+}
+
 async function ask(text) {
   history.push({role:"user", content:text});
+  saveMemory("user", text);
   const msgs = [{role:"system", content:systemText()}].concat(history.slice(-12));
   try {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -140,6 +162,7 @@ async function ask(text) {
     const j = await r.json();
     const a = (j.choices && j.choices[0].message.content) || "Sorry sir, I could not reach my brain.";
     history.push({role:"assistant", content:a});
+    saveMemory("assistant", a);
     return a;
   } catch(e) { return "Sorry sir, I could not reach my brain."; }
 }
@@ -213,7 +236,8 @@ async function lookAt(input) {
   rec.start();
 }
 
-function toggle() {
+ loadMemory();
+ function toggle() {
   if (!key()) { setKey(); if (!key()) return; }
   if (on) { stopAll(); return; }
   on = true; listen();
