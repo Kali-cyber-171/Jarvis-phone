@@ -43,6 +43,7 @@
   <button onclick="document.getElementById('cam').click()">Look</button>
 </div>
 <div id="log"></div>
+<div id="cards" style="margin:8px 14px;text-align:left"></div>
 <input type="file" id="cam" accept="image/*" capture="environment" style="display:none" onchange="lookAt(this)">
 
 <script>
@@ -237,7 +238,49 @@ async function lookAt(input) {
 }
 
  loadMemory();
- function toggle() {
+loadCards();
+setInterval(loadCards, 20000); 
+async function loadCards() {
+  try {
+    const r = await fetch(DB.replace("/memory", "/phone") + ".json");
+    const j = await r.json();
+    const box = document.getElementById("cards");
+    box.innerHTML = "";
+    if (!j) { return; }
+    Object.keys(j).sort().reverse().slice(0, 6).forEach(k => {
+      const n = j[k];
+      const d = document.createElement("div");
+      d.style.cssText = "border:1px solid #00d0ff;border-radius:8px;padding:10px;margin:8px 0;background:#031820;";
+      const t = document.createElement("div");
+      t.style.cssText = "color:#ffffff;font-weight:bold;margin-bottom:6px;";
+      t.textContent = n.title;
+      d.appendChild(t);
+      (n.items || []).forEach(it => {
+        const row = document.createElement("div");
+        row.style.margin = "6px 0";
+        row.appendChild(document.createTextNode(it + "  "));
+        const q = encodeURIComponent(it);
+        const links = (n.kind === "shop")
+          ? [["Shopee", "https://shopee.ph/search?keyword=" + q], ["Temu", "https://www.temu.com/search_result.html?search_key=" + q]]
+          : [["Search", "https://www.google.com/search?q=" + q]];
+        links.forEach(l => {
+          const a = document.createElement("a");
+          a.href = l[1]; a.target = "_blank"; a.textContent = l[0];
+          a.style.cssText = "color:#7fe7ff;border:1px solid #00d0ff;border-radius:6px;padding:3px 8px;margin-left:6px;text-decoration:none;font-size:14px;";
+          row.appendChild(a);
+        });
+        d.appendChild(row);
+      });
+      const x = document.createElement("button");
+      x.textContent = "Remove";
+      x.onclick = async () => { await fetch(DB.replace("/memory", "/phone") + "/" + k + ".json", {method:"DELETE"}); loadCards(); };
+      d.appendChild(x);
+      box.appendChild(d);
+    });
+  } catch(e) {}
+}
+ 
+function toggle() {
   if (!key()) { setKey(); if (!key()) return; }
   if (on) { stopAll(); return; }
   on = true; listen();
